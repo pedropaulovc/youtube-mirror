@@ -1,6 +1,7 @@
 import type { AppBskyRichtextFacet } from "@atproto/api";
 import { splitIntoChunks } from "../content";
 import type { CommentItem } from "../types";
+import { STORE_RETRY_CONFIG } from "../constants";
 import type { MirrorContext } from "./context";
 
 // A comment can be dispatched before its parent (a nested reply racing the parent
@@ -27,9 +28,6 @@ export function buildAuthorFacet(label: string, authorChannelId: string): AppBsk
  * prefix. Threads under the parent item's mirrored post, rooted at the video's post.
  */
 export async function mirrorComment(comment: CommentItem, ctx: MirrorContext): Promise<void> {
-	const existing = await ctx.getMirrored(ctx.channelId, comment.id);
-	if (existing) return;
-
 	const account: "main" | "rt" = comment.isChannelOwner ? "main" : "rt";
 
 	let firstChunkFacets: AppBskyRichtextFacet.Main[] | undefined;
@@ -47,7 +45,12 @@ export async function mirrorComment(comment: CommentItem, ctx: MirrorContext): P
 
 	const chunks = splitIntoChunks(text);
 
-	await ctx.step.do(`post-comment-${comment.id}`, PARENT_WAIT_CONFIG, async () => {
+	const result = await ctx.step.do(`post-comment-${comment.id}`, PARENT_WAIT_CONFIG, async () => {
+		// Check inside the step so a replay of `store-*` after a partial write never
+		// short-circuits on `mirrored:*` before `store-*` finishes.
+		const existing = await ctx.getMirrored(ctx.channelId, comment.id);
+		if (existing) return null;
+
 		// Resolve the parent inside the step so retries re-check for a parent that
 		// hasn't been mirrored yet. Missing parent → throw → the step retries.
 		const parent = await ctx.getMirrored(ctx.channelId, comment.parentItemId);
@@ -68,7 +71,7 @@ export async function mirrorComment(comment: CommentItem, ctx: MirrorContext): P
 		}
 
 		const client = await ctx.getClient(ctx.channelConfig, account);
-		const result = await ctx.postChain(
+		return ctx.postChain(
 			client,
 			chunks,
 			new Date(comment.publishedAt),
@@ -81,6 +84,11 @@ export async function mirrorComment(comment: CommentItem, ctx: MirrorContext): P
 				firstChunkFacets,
 			},
 		);
-		await ctx.storeMirrored(ctx.channelId, comment.id, "comment", result, account);
 	});
+	// Guard against already-mirrored items or replay of a previously void post step.
+	if (!result) return;
+
+	await ctx.step.do(`store-comment-${comment.id}`, STORE_RETRY_CONFIG, () =>
+		ctx.storeMirrored(ctx.channelId, comment.id, "comment", result, account),
+	);
 }

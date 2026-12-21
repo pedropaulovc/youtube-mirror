@@ -101,18 +101,23 @@ export function buildContext(
 			...(result.chainUris?.length ? { chainUris: result.chainUris } : {}),
 		};
 		const c = normalizeChannelId(cid);
-		await env.KV.put(`mirrored:${c}:${itemId}`, JSON.stringify(record));
-		// The chain is durably recorded now; drop its resume marker.
-		await env.KV.delete(`chain-progress:${c}:${itemId}`);
+		// Recency index: only videos are checked for deletion by MirrorDeleteWorkflow.
+		// Write `recent:` before `mirrored:` so `mirrored:` is the durable commit point
+		// (`listRecentVideos` validates `record?.kind === "video"` before acting).
+		if (kind === "video") {
+			const indexEntry = { bskyUri: record.bskyUri, account: record.account };
+			await env.KV.put(`recent:${c}:${itemId}`, JSON.stringify(indexEntry), {
+				expirationTtl: RECENT_INDEX_TTL_SECONDS,
+				metadata: indexEntry,
+			});
+		}
 
-		// Recency index: a small, self-expiring mirror of the record keyed under
-		// `recent:{channelId}:` so the delete-check lists only the recent window
-		// instead of scanning the whole mirrored history.
-		const indexEntry = { bskyUri: record.bskyUri, account: record.account };
-		await env.KV.put(`recent:${c}:${itemId}`, JSON.stringify(indexEntry), {
-			expirationTtl: RECENT_INDEX_TTL_SECONDS,
-			metadata: indexEntry,
-		});
+		await env.KV.put(`mirrored:${c}:${itemId}`, JSON.stringify(record));
+
+		// Delete the resume marker only after all durable writes succeed.
+		if (result.chainUris?.length) {
+			await env.KV.delete(`chain-progress:${c}:${itemId}`);
+		}
 
 		log({ tag: "bsky-post", type: "post", channelId: cid, itemId, kind, account, bskyUri: result.uri, bskyCid: result.cid, message: `${cid}: mirrored ${kind} ${itemId} on ${account} → ${result.uri}` });
 	};
@@ -124,11 +129,14 @@ export function buildContext(
 		logContext: { channelId: string; itemId: string },
 		options?: PostChainOptions,
 	): Promise<PostResult & { chainUris: string[] }> => {
-		// Resume marker: if the enclosing step already posted some segments before
-		// failing, pick up where it left off rather than duplicating the root/chain.
+		// Resume marker: for multi-post chains, persist progress so a step retry
+		// picks up where it left off rather than duplicating the root/chain.
+		// Single-chunk posts skip KV get/put/delete to avoid 3 extra ops per comment.
 		const progressKey = `chain-progress:${normalizeChannelId(logContext.channelId)}:${logContext.itemId}`;
-		const progress: ChainProgress =
-			(await env.KV.get<ChainProgress>(progressKey, "json")) ?? { chainUris: [] };
+		const trackProgress = chunks.length > 1;
+		const progress: ChainProgress = trackProgress
+			? (await env.KV.get<ChainProgress>(progressKey, "json")) ?? { chainUris: [] }
+			: { chainUris: [] };
 
 		// First chunk carries images/external card + any first-chunk facets.
 		if (!progress.rootUri) {
@@ -145,7 +153,9 @@ export function buildContext(
 			progress.rootCid = firstResult.cid;
 			progress.prevUri = firstResult.uri;
 			progress.prevCid = firstResult.cid;
-			await env.KV.put(progressKey, JSON.stringify(progress), { expirationTtl: CHAIN_PROGRESS_TTL });
+			if (trackProgress) {
+				await env.KV.put(progressKey, JSON.stringify(progress), { expirationTtl: CHAIN_PROGRESS_TTL });
+			}
 		}
 
 		// Remaining chunks as self-replies, collecting URIs so the whole chain can
@@ -163,7 +173,11 @@ export function buildContext(
 			progress.chainUris.push(replyResult.uri);
 			progress.prevUri = replyResult.uri;
 			progress.prevCid = replyResult.cid;
-			await env.KV.put(progressKey, JSON.stringify(progress), { expirationTtl: CHAIN_PROGRESS_TTL });
+			// Skip persisting after the final chunk: `post-*` durably checkpoints the
+			// returned URIs immediately, and `store-*` deletes `chain-progress:*` next.
+			if (i < chunks.length - 1) {
+				await env.KV.put(progressKey, JSON.stringify(progress), { expirationTtl: CHAIN_PROGRESS_TTL });
+			}
 			verbose({ tag: "bsky-post", type: "chain", channelId: logContext.channelId, itemId: logContext.itemId, chunk: i + 1, totalChunks: chunks.length, bskyUri: replyResult.uri, message: `${logContext.channelId}: chain chunk ${i + 1}/${chunks.length} for ${logContext.itemId} → ${replyResult.uri}` });
 		}
 

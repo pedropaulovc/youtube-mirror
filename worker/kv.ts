@@ -1,5 +1,5 @@
 import { normalizeChannelId } from "./handles";
-import type { CachedSession, ChannelConfig, ChannelMeta, MirroredRecord } from "./types";
+import type { CachedSession, ChannelConfig, MirroredRecord } from "./types";
 
 const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 
@@ -26,8 +26,8 @@ export function parseConfiguredChannelIdsFromEnvironment(environment: unknown): 
  * Typed wrapper around KVNamespace that centralizes key formatting and
  * eliminates raw `as unknown as T` casts for KV reads.
  *
- * All `users:*`, `mirrored:*`, `channel-meta:*`, `recent:*`, and
- * `comment-cursor:*` keys are namespaced by the channel ID (`UC…`).
+ * All `users:*`, `mirrored:*`, `recent:*`, and `comment-cursor:*` keys are
+ * namespaced by the channel ID (`UC…`).
  */
 export class KvStore {
 	kv: KVNamespace;
@@ -49,16 +49,6 @@ export class KvStore {
 
 	async putMirrored(channelId: string, itemId: string, record: MirroredRecord): Promise<void> {
 		await this.kv.put(`mirrored:${normalizeChannelId(channelId)}:${itemId}`, JSON.stringify(record));
-	}
-
-	// --- Change-detection snapshot ---
-
-	async getChannelMeta(channelId: string): Promise<ChannelMeta | null> {
-		return this.kv.get<ChannelMeta>(`channel-meta:${normalizeChannelId(channelId)}`, "json");
-	}
-
-	async putChannelMeta(channelId: string, meta: ChannelMeta): Promise<void> {
-		await this.kv.put(`channel-meta:${normalizeChannelId(channelId)}`, JSON.stringify(meta));
 	}
 
 	// --- Comment cursor (incremental comment polling per video) ---

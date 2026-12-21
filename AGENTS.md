@@ -48,8 +48,7 @@ KV keys:
 |---|---|
 | `users:{channelId}` | channel handles, password binding names, uploads playlist, and poll settings |
 | `mirrored:{channelId}:{itemId}` | Bluesky URI/CID, account, kind, and reply chain |
-| `channel-meta:{channelId}` | profile change snapshot |
-| `recent:{channelId}:{itemId}` | delete index with metadata and expiry |
+| `recent:{channelId}:{itemId}` | video delete index with metadata and expiry |
 | `comment-cursor:{channelId}:{videoId}` | last observed comment time |
 | `session:{atProtoAccount}` | cached Bluesky session with expiry |
 | `gcp-token:{serviceAccount}` | cached GCP access token with expiry |
@@ -135,7 +134,7 @@ The deployment order is fixed:
 1. Finish PPE first. Use only PPE Bluesky accounts and an empty PPE KV namespace.
 2. Provision production resources with `ENABLE_SCHEDULES=false` and deploy all dependencies.
 3. Copy source KV while the source poller is live. Preserve values, metadata, and absolute expiration. You may omit `session:*` and `gcp-token:*` so the target reauthenticates, but record that choice.
-4. Compare total key count and counts for `users`, `mirrored`, `channel-meta`, `recent`, and `comment-cursor`.
+4. Compare total key count and counts for `users`, `mirrored`, `recent`, and `comment-cursor`.
 5. Disable source channel, delete, and profile schedules. Wait until all source Workflow instances are terminal. Do not terminate healthy item jobs.
 6. Run a final delta copy and compare durable values plus `recent` metadata and expiry.
 7. Set production `ENABLE_SCHEDULES=true` and run the production workflow. Item deploys first; channel enables polling last.
