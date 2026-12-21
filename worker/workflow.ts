@@ -7,7 +7,7 @@ import { createWorkflowWithRetry } from "./cron-dispatch";
 import { safeCommentCursor } from "./comment-cursor";
 import { stepDo } from "./step";
 import { itemWorkflowId } from "./types";
-import type { ChannelConfig, ChannelMeta, CommentItem, CommunityPostItem, ContentItem, MirroredRecord, VideoItem } from "./types";
+import type { ChannelConfig, CommentItem, CommunityPostItem, ContentItem, MirroredRecord, VideoItem } from "./types";
 import { log, warn, setWorkflowContext, Logger } from "./log";
 import { normalizeChannelId } from "./handles";
 import { DEFAULT_MAX_ITEMS, MAX_ITEMS_LIMIT, MAX_COMMENT_VIDEOS, COMMENT_LOOKBACK_HOURS } from "./constants";
@@ -91,16 +91,6 @@ export class MirrorChannelWorkflow extends WorkflowEntrypoint<Env, MirrorChannel
 		if (channelConfig.mirrorComments !== false) {
 			await this.pollComments(channelId, channelConfig, videos, accessToken, workflowId, step);
 		}
-
-		// Step 6: Record change-detection snapshot for the next cycle
-		await stepDo<void>(step, `record-meta-${channelId}`, async () => {
-			const meta: ChannelMeta = {
-				latestVideoPublishedAt: videos[0]?.publishedAt ?? null,
-				latestCommunityId: null,
-				updatedAt: new Date().toISOString(),
-			};
-			await this.env.KV.put(`channel-meta:${channelId}`, JSON.stringify(meta));
-		});
 	}
 
 	/** Keep only items with no existing `mirrored:` record. */

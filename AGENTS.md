@@ -48,8 +48,7 @@ KV keys:
 |---|---|
 | `users:{channelId}` | channel handles, password binding names, uploads playlist, and poll settings |
 | `mirrored:{channelId}:{itemId}` | Bluesky URI/CID, account, kind, and reply chain |
-| `channel-meta:{channelId}` | profile change snapshot |
-| `recent:{channelId}:{itemId}` | delete index with metadata and expiry |
+| `recent:{channelId}:{itemId}` | video delete index with metadata and expiry |
 | `comment-cursor:{channelId}:{videoId}` | last observed comment time |
 | `session:{atProtoAccount}` | cached Bluesky session with expiry |
 | `gcp-token:{serviceAccount}` | cached GCP access token with expiry |

@@ -52,14 +52,6 @@ export interface ChannelConfig {
 	mirrorCommunity?: boolean; // default true
 }
 
-// Per-channel change-detection snapshot for the cheap polling gate. Stored at
-// `channel-meta:{channelId}`, refreshed every poll. See worker/change-gate.ts.
-export interface ChannelMeta {
-	latestVideoPublishedAt: string | null;
-	latestCommunityId: string | null;
-	updatedAt: string;
-}
-
 export interface MirroredRecord {
 	bskyUri: string;
 	bskyCid: string;

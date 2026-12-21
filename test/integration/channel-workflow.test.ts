@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { env, introspectWorkflowInstance } from "cloudflare:test";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { itemWorkflowId, type ChannelMeta, type MirroredRecord } from "../../worker/types";
+import { itemWorkflowId, type MirroredRecord } from "../../worker/types";
 import { makeChannelConfig, makeComment, makeVideo, TEST_CHANNEL_ID } from "../helpers/factories";
 
 // The worker's main module imports @atproto/api, which crashes on import in the
@@ -30,7 +30,7 @@ describe.sequential("MirrorChannelWorkflow orchestration", () => {
 		await clearKv();
 	});
 
-	it("records a change-detection snapshot after a poll with no new videos", async () => {
+	it("does not write channel-meta after a poll with no new videos", async () => {
 		const config = makeChannelConfig({ mirrorCommunity: false, mirrorComments: false });
 		await env.KV.put(`users:${TEST_CHANNEL_ID}`, JSON.stringify(config));
 
@@ -49,9 +49,8 @@ describe.sequential("MirrorChannelWorkflow orchestration", () => {
 		await env.CHANNEL_WORKFLOW.create({ id: instanceId, params: { channelId: TEST_CHANNEL_ID } });
 		await instance.waitForStatus("complete", { timeout: 8000 });
 
-		const meta = await env.KV.get<ChannelMeta>(`channel-meta:${TEST_CHANNEL_ID}`, "json");
-		expect(meta).not.toBeNull();
-		expect(meta!.latestVideoPublishedAt).toBe("2026-06-10T00:00:00Z");
+		const meta = await env.KV.get(`channel-meta:${TEST_CHANNEL_ID}`, "json");
+		expect(meta).toBeNull();
 	}, 20_000);
 
 	it("dispatches a new video to the item workflow", async () => {
