@@ -40,7 +40,7 @@ function fakeEnv() {
 
 describe("postChain idempotency", () => {
 	it("does not re-post the root when a later segment fails and the step retries", async () => {
-		const { env, store } = fakeEnv();
+		const { env, store, ops } = fakeEnv();
 		const ctx = buildContext(env, {} as never, TEST_CHANNEL_ID, makeChannelConfig());
 
 		const calls: string[] = [];
@@ -71,7 +71,13 @@ describe("postChain idempotency", () => {
 		expect(result.chainUris).toEqual(["at://post/r1", "at://post/r2"]);
 		expect(store.has(`chain-progress:${TEST_CHANNEL_ID}:vidZ`)).toBe(true);
 
+		ops.length = 0;
 		await ctx.storeMirrored(TEST_CHANNEL_ID, "vidZ", "video", result, "main");
+		expect(ops).toEqual([
+			{ op: "put", key: `mirrored:${TEST_CHANNEL_ID}:vidZ` },
+			{ op: "put", key: `recent:${TEST_CHANNEL_ID}:vidZ` },
+			{ op: "delete", key: `chain-progress:${TEST_CHANNEL_ID}:vidZ` },
+		]);
 		expect(store.has(`chain-progress:${TEST_CHANNEL_ID}:vidZ`)).toBe(false);
 		expect(store.has(`recent:${TEST_CHANNEL_ID}:vidZ`)).toBe(true);
 	});

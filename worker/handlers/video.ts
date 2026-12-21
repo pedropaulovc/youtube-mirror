@@ -10,17 +10,22 @@ export async function mirrorVideo(video: VideoItem, ctx: MirrorContext): Promise
 	const existing = await ctx.getMirrored(ctx.channelId, video.id);
 	if (existing) return;
 
-	await ctx.step.do(`post-video-${video.id}`, async () => {
+	const result = await ctx.step.do(`post-video-${video.id}`, async () => {
 		const client = await ctx.getClient(ctx.channelConfig, "main");
 		const external = await ctx.buildVideoCard(client, video);
 		const chunks = [videoPostText(video), ...descriptionChunks(video)];
-		const result = await ctx.postChain(
+		return ctx.postChain(
 			client,
 			chunks,
 			new Date(video.publishedAt),
 			{ channelId: ctx.channelId, itemId: video.id },
 			{ external },
 		);
-		await ctx.storeMirrored(ctx.channelId, video.id, "video", result, "main");
 	});
+	// Guard against replaying an in-flight post step that returned void before this split.
+	if (!result) return;
+
+	await ctx.step.do(`store-video-${video.id}`, () =>
+		ctx.storeMirrored(ctx.channelId, video.id, "video", result, "main"),
+	);
 }

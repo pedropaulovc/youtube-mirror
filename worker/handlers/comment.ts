@@ -47,7 +47,7 @@ export async function mirrorComment(comment: CommentItem, ctx: MirrorContext): P
 
 	const chunks = splitIntoChunks(text);
 
-	await ctx.step.do(`post-comment-${comment.id}`, PARENT_WAIT_CONFIG, async () => {
+	const result = await ctx.step.do(`post-comment-${comment.id}`, PARENT_WAIT_CONFIG, async () => {
 		// Resolve the parent inside the step so retries re-check for a parent that
 		// hasn't been mirrored yet. Missing parent → throw → the step retries.
 		const parent = await ctx.getMirrored(ctx.channelId, comment.parentItemId);
@@ -68,7 +68,7 @@ export async function mirrorComment(comment: CommentItem, ctx: MirrorContext): P
 		}
 
 		const client = await ctx.getClient(ctx.channelConfig, account);
-		const result = await ctx.postChain(
+		return ctx.postChain(
 			client,
 			chunks,
 			new Date(comment.publishedAt),
@@ -81,6 +81,11 @@ export async function mirrorComment(comment: CommentItem, ctx: MirrorContext): P
 				firstChunkFacets,
 			},
 		);
-		await ctx.storeMirrored(ctx.channelId, comment.id, "comment", result, account);
 	});
+	// Guard against replaying an in-flight post step that returned void before this split.
+	if (!result) return;
+
+	await ctx.step.do(`store-comment-${comment.id}`, () =>
+		ctx.storeMirrored(ctx.channelId, comment.id, "comment", result, account),
+	);
 }

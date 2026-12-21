@@ -7,29 +7,34 @@ import { makeChannelConfig, makeComment, TEST_CHANNEL_ID } from "../helpers/fact
 // A minimal fake MirrorContext that records postChain/storeMirrored calls and runs
 // the step body inline (so a throw inside the step propagates, as a retry would be
 // triggered by in production).
-function makeFakeCtx(mirrored: Record<string, MirroredRecord>) {
+function makeFakeCtx(mirrored: Record<string, MirroredRecord>, options?: { postStepResult?: unknown }) {
 	const posts: { chunks: string[]; options?: Record<string, unknown> }[] = [];
 	const stored: { itemId: string; account: string }[] = [];
+	const steps: string[] = [];
 	const ctx = {
 		channelId: TEST_CHANNEL_ID,
 		channelConfig: makeChannelConfig(),
 		step: {
-			do: (_name: string, cfgOrFn: unknown, maybeFn?: unknown) => {
+			do: (name: string, cfgOrFn: unknown, maybeFn?: unknown) => {
+				steps.push(name);
+				if (options && "postStepResult" in options && name.startsWith("post-")) {
+					return Promise.resolve(options.postStepResult);
+				}
 				const fn = (typeof cfgOrFn === "function" ? cfgOrFn : maybeFn) as () => Promise<unknown>;
 				return fn();
 			},
 		},
 		getMirrored: async (_cid: string, itemId: string) => mirrored[itemId] ?? null,
 		getClient: async () => ({}),
-		postChain: async (_client: unknown, chunks: string[], _d: Date, _lc: unknown, options?: Record<string, unknown>) => {
-			posts.push({ chunks, options });
+		postChain: async (_client: unknown, chunks: string[], _d: Date, _lc: unknown, postOpts?: Record<string, unknown>) => {
+			posts.push({ chunks, options: postOpts });
 			return { uri: "at://did/app.bsky.feed.post/c", cid: "cidc", chainUris: [] };
 		},
 		storeMirrored: async (_cid: string, itemId: string, _kind: string, _r: unknown, account: string) => {
 			stored.push({ itemId, account });
 		},
 	} as unknown as MirrorContext;
-	return { ctx, posts, stored };
+	return { ctx, posts, stored, steps };
 }
 
 const parentVideo: MirroredRecord = {
@@ -68,10 +73,19 @@ describe("mirrorComment", () => {
 
 	it("routes a channel-owner comment to the main account with no prefix", async () => {
 		const comment = makeComment({ id: "c4", parentItemId: "vid001", isChannelOwner: true, authorDisplayName: "Test Channel", authorChannelId: TEST_CHANNEL_ID, text: "Thanks!" });
-		const { ctx, posts, stored } = makeFakeCtx({ vid001: parentVideo });
+		const { ctx, posts, stored, steps } = makeFakeCtx({ vid001: parentVideo });
 		await mirrorComment(comment, ctx);
 		expect(posts[0].chunks[0]).toBe("Thanks!");
 		expect(posts[0].options?.firstChunkFacets).toBeUndefined();
 		expect(stored[0].account).toBe("main");
+		expect(steps).toEqual(["post-comment-c4", "store-comment-c4"]);
+	});
+
+	it("skips store step when replaying a void post step result", async () => {
+		const comment = makeComment({ id: "c5", parentItemId: "vid001" });
+		const { ctx, stored, steps } = makeFakeCtx({ vid001: parentVideo }, { postStepResult: undefined });
+		await mirrorComment(comment, ctx);
+		expect(steps).toEqual(["post-comment-c5"]);
+		expect(stored).toHaveLength(0);
 	});
 });

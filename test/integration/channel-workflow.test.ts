@@ -61,7 +61,8 @@ describe.sequential("MirrorChannelWorkflow orchestration", () => {
 		const itemId = `item-${TEST_CHANNEL_ID}-video-${video.id}`;
 		await using itemInstance = await introspectWorkflowInstance(env.ITEM_WORKFLOW, itemId);
 		await itemInstance.modify(async (m) => {
-			await m.mockStepResult({ name: `post-video-${video.id}` }, "mocked");
+			await m.mockStepResult({ name: `post-video-${video.id}` }, { uri: "at://x", cid: "c", chainUris: [] });
+			await m.mockStepResult({ name: `store-video-${video.id}` }, "stored");
 		});
 		const instanceId = `channel-dispatch-${Date.now()}`;
 		await using instance = await introspectWorkflowInstance(env.CHANNEL_WORKFLOW, instanceId);
@@ -74,7 +75,8 @@ describe.sequential("MirrorChannelWorkflow orchestration", () => {
 		await instance.waitForStatus("complete", { timeout: 8000 });
 
 		const result = await itemInstance.waitForStepResult({ name: `post-video-${video.id}` });
-		expect(result).toBe("mocked");
+		expect(result).toEqual({ uri: "at://x", cid: "c", chainUris: [] });
+		expect(await itemInstance.waitForStepResult({ name: `store-video-${video.id}` })).toBe("stored");
 		await itemInstance.waitForStatus("complete", { timeout: 8000 });
 		const child = await env.ITEM_WORKFLOW.get(itemId);
 		expect(child).not.toBeNull();
@@ -114,10 +116,12 @@ describe.sequential("MirrorChannelWorkflow orchestration", () => {
 		await using itemInstance = await introspectWorkflowInstance(env.ITEM_WORKFLOW, safeId);
 		await using laterItemInstance = await introspectWorkflowInstance(env.ITEM_WORKFLOW, laterItemId);
 		await itemInstance.modify(async (m) => {
-			await m.mockStepResult({ name: `post-comment-${comment.id}` }, "mocked");
+			await m.mockStepResult({ name: `post-comment-${comment.id}` }, { uri: "at://c1", cid: "cid1", chainUris: [] });
+			await m.mockStepResult({ name: `store-comment-${comment.id}` }, "stored");
 		});
 		await laterItemInstance.modify(async (m) => {
-			await m.mockStepResult({ name: `post-comment-${laterComment.id}` }, "mocked");
+			await m.mockStepResult({ name: `post-comment-${laterComment.id}` }, { uri: "at://c2", cid: "cid2", chainUris: [] });
+			await m.mockStepResult({ name: `store-comment-${laterComment.id}` }, "stored");
 		});
 		const instanceId = `channel-dotted-comment-${Date.now()}`;
 		await using instance = await introspectWorkflowInstance(env.CHANNEL_WORKFLOW, instanceId);
@@ -130,8 +134,10 @@ describe.sequential("MirrorChannelWorkflow orchestration", () => {
 		await env.CHANNEL_WORKFLOW.create({ id: instanceId, params: { channelId: TEST_CHANNEL_ID } });
 		await instance.waitForStatus("complete", { timeout: 8000 });
 
-		expect(await itemInstance.waitForStepResult({ name: `post-comment-${comment.id}` })).toBe("mocked");
-		expect(await laterItemInstance.waitForStepResult({ name: `post-comment-${laterComment.id}` })).toBe("mocked");
+		expect(await itemInstance.waitForStepResult({ name: `post-comment-${comment.id}` })).toEqual({ uri: "at://c1", cid: "cid1", chainUris: [] });
+		expect(await itemInstance.waitForStepResult({ name: `store-comment-${comment.id}` })).toBe("stored");
+		expect(await laterItemInstance.waitForStepResult({ name: `post-comment-${laterComment.id}` })).toEqual({ uri: "at://c2", cid: "cid2", chainUris: [] });
+		expect(await laterItemInstance.waitForStepResult({ name: `store-comment-${laterComment.id}` })).toBe("stored");
 		await Promise.all([
 			itemInstance.waitForStatus("complete", { timeout: 8000 }),
 			laterItemInstance.waitForStatus("complete", { timeout: 8000 }),

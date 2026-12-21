@@ -26,8 +26,8 @@ export function parseConfiguredChannelIdsFromEnvironment(environment: unknown): 
  * Typed wrapper around KVNamespace that centralizes key formatting and
  * eliminates raw `as unknown as T` casts for KV reads.
  *
- * All `users:*`, `mirrored:*`, `channel-meta:*`, `recent:*`, and
- * `comment-cursor:*` keys are namespaced by the channel ID (`UC…`).
+ * All `users:*`, `mirrored:*`, `recent:*`, and `comment-cursor:*` keys are
+ * namespaced by the channel ID (`UC…`).
  */
 export class KvStore {
 	kv: KVNamespace;

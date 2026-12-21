@@ -38,14 +38,16 @@ describe.sequential("MirrorItemWorkflow routing", () => {
 		const instanceId = `item-video-${Date.now()}`;
 		await using instance = await introspectWorkflowInstance(env.ITEM_WORKFLOW, instanceId);
 		await instance.modify(async (m) => {
-			await m.mockStepResult({ name: `post-video-${video.id}` }, "mocked");
+			await m.mockStepResult({ name: `post-video-${video.id}` }, { uri: "at://v", cid: "cv", chainUris: [] });
+			await m.mockStepResult({ name: `store-video-${video.id}` }, "stored");
 		});
 		await env.ITEM_WORKFLOW.create({
 			id: instanceId,
 			params: { item: video, channelId: TEST_CHANNEL_ID, channelConfig: config },
 		});
 		const result = await instance.waitForStepResult({ name: `post-video-${video.id}` });
-		expect(result).toBe("mocked");
+		expect(result).toEqual({ uri: "at://v", cid: "cv", chainUris: [] });
+		expect(await instance.waitForStepResult({ name: `store-video-${video.id}` })).toBe("stored");
 	}, 15_000);
 
 	it("routes a community post to the post-community step", async () => {
@@ -53,14 +55,16 @@ describe.sequential("MirrorItemWorkflow routing", () => {
 		const instanceId = `item-community-${Date.now()}`;
 		await using instance = await introspectWorkflowInstance(env.ITEM_WORKFLOW, instanceId);
 		await instance.modify(async (m) => {
-			await m.mockStepResult({ name: `post-community-${post.id}` }, "mocked");
+			await m.mockStepResult({ name: `post-community-${post.id}` }, { uri: "at://p", cid: "cp", chainUris: [] });
+			await m.mockStepResult({ name: `store-community-${post.id}` }, "stored");
 		});
 		await env.ITEM_WORKFLOW.create({
 			id: instanceId,
 			params: { item: post, channelId: TEST_CHANNEL_ID, channelConfig: config },
 		});
 		const result = await instance.waitForStepResult({ name: `post-community-${post.id}` });
-		expect(result).toBe("mocked");
+		expect(result).toEqual({ uri: "at://p", cid: "cp", chainUris: [] });
+		expect(await instance.waitForStepResult({ name: `store-community-${post.id}` })).toBe("stored");
 	}, 15_000);
 
 	it("posts a comment once its parent video is mirrored", async () => {
@@ -77,13 +81,15 @@ describe.sequential("MirrorItemWorkflow routing", () => {
 		const instanceId = `item-comment-${Date.now()}`;
 		await using instance = await introspectWorkflowInstance(env.ITEM_WORKFLOW, instanceId);
 		await instance.modify(async (m) => {
-			await m.mockStepResult({ name: `post-comment-${comment.id}` }, "mocked");
+			await m.mockStepResult({ name: `post-comment-${comment.id}` }, { uri: "at://c", cid: "cc", chainUris: [] });
+			await m.mockStepResult({ name: `store-comment-${comment.id}` }, "stored");
 		});
 		await env.ITEM_WORKFLOW.create({
 			id: instanceId,
 			params: { item: comment, channelId: TEST_CHANNEL_ID, channelConfig: config },
 		});
 		const result = await instance.waitForStepResult({ name: `post-comment-${comment.id}` });
-		expect(result).toBe("mocked");
+		expect(result).toEqual({ uri: "at://c", cid: "cc", chainUris: [] });
+		expect(await instance.waitForStepResult({ name: `store-comment-${comment.id}` })).toBe("stored");
 	}, 15_000);
 });

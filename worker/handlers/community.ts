@@ -10,18 +10,23 @@ export async function mirrorCommunity(post: CommunityPostItem, ctx: MirrorContex
 	const existing = await ctx.getMirrored(ctx.channelId, post.id);
 	if (existing) return;
 
-	await ctx.step.do(`post-community-${post.id}`, async () => {
+	const result = await ctx.step.do(`post-community-${post.id}`, async () => {
 		const client = await ctx.getClient(ctx.channelConfig, "main");
 		const images = await ctx.uploadImages(client, communityImages(post));
 		const chunks = communityChunks(post);
 		const createdAt = post.publishedAt ? new Date(post.publishedAt) : new Date();
-		const result = await ctx.postChain(
+		return ctx.postChain(
 			client,
 			chunks,
 			createdAt,
 			{ channelId: ctx.channelId, itemId: post.id },
 			{ images: images.length > 0 ? images : undefined },
 		);
-		await ctx.storeMirrored(ctx.channelId, post.id, "community", result, "main");
 	});
+	// Guard against replaying an in-flight post step that returned void before this split.
+	if (!result) return;
+
+	await ctx.step.do(`store-community-${post.id}`, () =>
+		ctx.storeMirrored(ctx.channelId, post.id, "community", result, "main"),
+	);
 }

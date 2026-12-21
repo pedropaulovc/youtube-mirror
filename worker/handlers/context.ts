@@ -102,10 +102,6 @@ export function buildContext(
 		};
 		const c = normalizeChannelId(cid);
 		await env.KV.put(`mirrored:${c}:${itemId}`, JSON.stringify(record));
-		// Only multi-post chains write a resume marker; skip the delete otherwise.
-		if (result.chainUris?.length) {
-			await env.KV.delete(`chain-progress:${c}:${itemId}`);
-		}
 
 		// Recency index: only videos are checked for deletion by MirrorDeleteWorkflow.
 		// Indexing comments/community posts wastes a KV put per item and forces the
@@ -116,6 +112,11 @@ export function buildContext(
 				expirationTtl: RECENT_INDEX_TTL_SECONDS,
 				metadata: indexEntry,
 			});
+		}
+
+		// Delete the resume marker only after all durable writes succeed.
+		if (result.chainUris?.length) {
+			await env.KV.delete(`chain-progress:${c}:${itemId}`);
 		}
 
 		log({ tag: "bsky-post", type: "post", channelId: cid, itemId, kind, account, bskyUri: result.uri, bskyCid: result.cid, message: `${cid}: mirrored ${kind} ${itemId} on ${account} → ${result.uri}` });
