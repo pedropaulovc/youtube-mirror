@@ -101,11 +101,9 @@ export function buildContext(
 			...(result.chainUris?.length ? { chainUris: result.chainUris } : {}),
 		};
 		const c = normalizeChannelId(cid);
-		await env.KV.put(`mirrored:${c}:${itemId}`, JSON.stringify(record));
-
 		// Recency index: only videos are checked for deletion by MirrorDeleteWorkflow.
-		// Indexing comments/community posts wastes a KV put per item and forces the
-		// hourly delete-check to fetch their `mirrored:` records only to skip them.
+		// Write `recent:` before `mirrored:` so `mirrored:` is the durable commit point
+		// (`listRecentVideos` validates `record?.kind === "video"` before acting).
 		if (kind === "video") {
 			const indexEntry = { bskyUri: record.bskyUri, account: record.account };
 			await env.KV.put(`recent:${c}:${itemId}`, JSON.stringify(indexEntry), {
@@ -113,6 +111,8 @@ export function buildContext(
 				metadata: indexEntry,
 			});
 		}
+
+		await env.KV.put(`mirrored:${c}:${itemId}`, JSON.stringify(record));
 
 		// Delete the resume marker only after all durable writes succeed.
 		if (result.chainUris?.length) {
@@ -173,7 +173,11 @@ export function buildContext(
 			progress.chainUris.push(replyResult.uri);
 			progress.prevUri = replyResult.uri;
 			progress.prevCid = replyResult.cid;
-			await env.KV.put(progressKey, JSON.stringify(progress), { expirationTtl: CHAIN_PROGRESS_TTL });
+			// Skip persisting after the final chunk: `post-*` durably checkpoints the
+			// returned URIs immediately, and `store-*` deletes `chain-progress:*` next.
+			if (i < chunks.length - 1) {
+				await env.KV.put(progressKey, JSON.stringify(progress), { expirationTtl: CHAIN_PROGRESS_TTL });
+			}
 			verbose({ tag: "bsky-post", type: "chain", channelId: logContext.channelId, itemId: logContext.itemId, chunk: i + 1, totalChunks: chunks.length, bskyUri: replyResult.uri, message: `${logContext.channelId}: chain chunk ${i + 1}/${chunks.length} for ${logContext.itemId} → ${replyResult.uri}` });
 		}
 

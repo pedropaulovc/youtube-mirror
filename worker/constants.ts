@@ -54,6 +54,11 @@ export const CHAIN_PROGRESS_TTL = 86400; // 24h
 // Delete workflow
 export const CHECK_WINDOW_HOURS = 24;
 
+// Retry KV persistence across transient outages or daily Free-plan KV write quota
+// exhaustion (which resets at UTC midnight) without restarting the workflow and
+// wiping the `post-*` step checkpoint. 30s * (2^12 - 1) ≈ 34h total span.
+export const STORE_RETRY_CONFIG = { retries: { limit: 12, delay: "30 seconds", backoff: "exponential" } } as const;
+
 // Recency index (recent:{channelId}:{itemId}) TTL. Kept comfortably above the
 // delete-check window so the index always covers it, with slack for cron cadence
 // and KV's ~60s write propagation. Self-expiring → no manual GC, no backfill.
